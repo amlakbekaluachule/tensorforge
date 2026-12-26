@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TensorForge — autodiff + neural nets from scratch · Live Demo</title>
+<meta name="description" content="Train a neural network in your browser with a from-scratch reverse-mode autodiff engine. Spiral, XOR and moons, live decision boundary, gradient-flow visualization.">
+<style>
+:root{--bg:#070b14;--panel:#0e1626;--panel2:#111c31;--line:#1e2c47;--text:#e6edf7;--muted:#93a5c0;--accent:#22d3ee;--accent2:#a78bfa;--good:#34d399;--bad:#fb7185}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1000px 600px at 80% -10%,#16294d 0,var(--bg) 55%);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:var(--accent)}header{max-width:1180px;margin:0 auto;padding:34px 20px 8px}
+.badge{display:inline-block;padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+h1{font-size:clamp(34px,6vw,58px);margin:12px 0 6px;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--muted);max-width:760px;line-height:1.55}
+main{max-width:1180px;margin:0 auto;padding:16px 20px 40px;display:grid;grid-template-columns:300px 1fr;gap:16px}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+.panel{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:16px}
+.panel h2{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+label{display:block;font-size:13px;color:var(--muted);margin:12px 0 5px}
+select,input[type=range]{width:100%}select{background:#0a1220;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px}
+.val{color:var(--text);font-variant-numeric:tabular-nums}
+.btns{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+button{flex:1;background:linear-gradient(90deg,#0891b2,#7c3aed);color:#fff;border:0;border-radius:10px;padding:11px 10px;font-weight:600;cursor:pointer}
+button.secondary{background:#16233c;border:1px solid var(--line);color:var(--text)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.stat{background:#0a1220;border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}.stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+canvas{width:100%;height:auto;display:block;border-radius:12px;background:#0a1220}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:8px;flex-wrap:wrap}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+.note{font-size:13px;color:var(--muted);line-height:1.6}code{background:#0a1220;padding:1px 6px;border-radius:6px}
+footer{max-width:1180px;margin:0 auto;padding:0 20px 36px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <span class="badge">Live demo · runs 100% in your browser</span>
+  <h1>TensorForge</h1>
+  <p class="sub">A reverse-mode automatic differentiation engine and neural-network library written from scratch
+  (NumPy only in Python; this page is a JavaScript port of the same MLP backprop). Pick a dataset, shape the
+  network, and watch gradients forge a decision boundary in real time.</p>
+</header>
+<main>
+  <section class="panel" aria-label="Controls">
+    <h2>Forge controls</h2>
+    <label>Dataset</label>
+    <select id="dataset">
+      <option value="spiral">3-class spiral</option>
+      <option value="moons">Two moons</option>
+      <option value="xor">XOR quadrants</option>
+      <option value="circles">Concentric circles</option>
+    </select>
+    <label>Activation</label>
+    <select id="activation">
+      <option value="tanh">tanh</option>
+      <option value="relu">ReLU</option>
+      <option value="sigmoid">sigmoid</option>
+    </select>
+    <label>Hidden layer 1 neurons: <span class="val" id="h1v">24</span></label>
+    <input type="range" id="h1" min="2" max="48" value="24">
+    <label>Hidden layer 2 neurons (0 = off): <span class="val" id="h2v">16</span></label>
+    <input type="range" id="h2" min="0" max="48" value="16">
+    <label>Learning rate: <span class="val" id="lrv">0.03</span></label>
+    <input type="range" id="lr" min="1" max="100" value="30">
+    <label>Noise: <span class="val" id="noisev">0.10</span></label>
+    <input type="range" id="noise" min="0" max="40" value="10">
+    <label>Speed (epochs / frame): <span class="val" id="speedv">4</span></label>
+    <input type="range" id="speed" min="1" max="30" value="4">
+    <div class="btns">
+      <button id="trainBtn">▶ Train</button>
+      <button id="stepBtn" class="secondary">Step ×25</button>
+      <button id="resetBtn" class="secondary">Reset</button>
+    </div>
+    <p class="note">Full-batch Adam on cross-entropy, exactly like
+    <code>examples/train.py</code> in the repo. Edge colour in the gradient-flow
+    view = weight sign, thickness = |weight|, node glow = gradient magnitude.</p>
+  </section>
+  <section>
+    <div class="stats">
+      <div class="stat"><b id="epoch">0</b><span>epoch</span></div>
+      <div class="stat"><b id="loss">—</b><span>loss</span></div>
+      <div class="stat"><b id="acc">—</b><span>accuracy</span></div>
+      <div class="stat"><b id="params">0</b><span>parameters</span></div>
+    </div>
+    <div class="panel">
+      <h2>Decision boundary</h2>
+      <canvas id="boundary" width="640" height="480"></canvas>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="grid2">
+      <div class="panel"><h2>Loss curve</h2><canvas id="lossChart" width="480" height="220"></canvas></div>
+      <div class="panel"><h2>Gradient flow</h2><canvas id="net" width="480" height="220"></canvas></div>
+    </div>
+  </section>
+</main>
+<footer>
+  Demo mode: synthetic data, training happens locally in this tab — no server, no tracking.
+  Source, math and tests: <a href="https://github.com/amlakbekaluachule/tensorforge">github.com/amlakbekaluachule/tensorforge</a>
+</footer>
+<script>
+"use strict";
+/* ---- seeded RNG (mulberry32 + Box-Muller) for reproducible demos ---- */
+let seed=1234567;
+function rand(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}
+function gauss(){let u=0,v=0;while(!u)u=rand();while(!v)v=rand();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+const COLORS=["#22d3ee","#fb7185","#fbbf24","#34d399"];
+const $=id=>document.getElementById(id);
+
+function makeData(kind,noise){
+  seed=987654;const X=[],y=[];
+  if(kind==="spiral"){const C=3,N=140;
+    for(let c=0;c<C;c++)for(let i=0;i<N;i++){const r=0.05+0.95*i/(N-1);
+      const th=c*2*Math.PI/C+1.6*Math.PI*i/(N-1)+gauss()*noise*1.8;
+      X.push([r*Math.sin(th),r*Math.cos(th)]);y.push(c);}}
+  else if(kind==="moons"){const N=220;
+    for(let i=0;i<N;i++){const t=Math.PI*i/(N-1);X.push([Math.cos(t)+gauss()*noise,Math.sin(t)+gauss()*noise]);y.push(0);}
+    for(let i=0;i<N;i++){const t=Math.PI*i/(N-1);X.push([1-Math.cos(t)+gauss()*noise,0.5-Math.sin(t)+gauss()*noise]);y.push(1);}}
+  else if(kind==="xor"){const N=320;
+    for(let i=0;i<N;i++){const a=rand()*2-1,b=rand()*2-1;
+      X.push([a+gauss()*noise*0.4,b+gauss()*noise*0.4]);y.push((a>0)!==(b>0)?1:0);}}
+  else{const N=200; // circles
+    for(let i=0;i<N;i++){const t=rand()*2*Math.PI,r=0.35+gauss()*noise*0.5;X.push([r*Math.cos(t),r*Math.sin(t)]);y.push(0);}
+    for(let i=0;i<N;i++){const t=rand()*2*Math.PI,r=0.9+gauss()*noise*0.5;X.push([r*Math.cos(t),r*Math.sin(t)]);y.push(1);}}
+  return{X,y,classes:Math.max(...y)+1};
+}
+
+/* ---- MLP with manual backprop + Adam (port of tensorforge/nn.py) ---- */
+const ACT={tanh:{f:Math.tanh,d:y=>1-y*y},
+  relu:{f:x=>Math.max(0,x),d:y=>y>0?1:0},
+  sigmoid:{f:x=>1/(1+Math.exp(-x)),d:y=>y*(1-y)}};
+let net=null,data=null,epoch=0,lossHist=[],running=false,lastGradNorm=[];
+function buildNet(){
+  const h1=+$("h1").value,h2=+$("h2").value;
+  const sizes=[2,h1,...(h2>0?[h2]:[]),data.classes];
+  seed=424242;const layers=[];
+  for(let l=0;l<sizes.length-1;l++){
+    const scale=Math.sqrt(($("activation").value==="relu"?2:1)/sizes[l]);
+    const W=[],b=new Array(sizes[l+1]).fill(0);
+    for(let i=0;i<sizes[l];i++){const row=[];for(let j=0;j<sizes[l+1];j++)row.push(gauss()*scale);W.push(row);}
+    layers.push({W,b,mW:W.map(r=>r.map(()=>0)),vW:W.map(r=>r.map(()=>0)),
+                 mb:b.map(()=>0),vb:b.map(()=>0),gW:W.map(r=>r.map(()=>0)),gb:b.map(()=>0)});
+  }
+  net={sizes,layers,t:0};
+  $("params").textContent=layers.reduce((s,l)=>s+l.W.length*l.W[0].length+l.b.length,0);
+}
+function forward(x){
+  const act=ACT[$("activation").value];let a=x;const acts=[x];
+  net.layers.forEach((L,li)=>{
+    const z=L.b.slice();
+    for(let i=0;i<a.length;i++)for(let j=0;j<z.length;j++)z[j]+=a[i]*L.W[i][j];
+    a=li<net.layers.length-1?z.map(act.f):z;acts.push(a);});
+  return{logits:a,acts};
+}
+function trainEpoch(lr){
+  const act=ACT[$("activation").value],N=data.X.length;
+  net.layers.forEach(L=>{L.gW.forEach(r=>r.fill(0));L.gb.fill(0);});
+  lastGradNorm=net.sizes.map(s=>new Array(s).fill(0));
+  let loss=0,correct=0;
+  for(let n=0;n<N;n++){
+    const{logits,acts}=forward(data.X[n]);
+    const mx=Math.max(...logits),ex=logits.map(v=>Math.exp(v-mx)),sum=ex.reduce((a,b)=>a+b,0);
+    const p=ex.map(v=>v/sum);
+    loss+=-Math.log(Math.max(p[data.y[n]],1e-12));
+    if(p.indexOf(Math.max(...p))===data.y[n])correct++;
+    let delta=p.slice();delta[data.y[n]]-=1;                 // dL/dlogits
+    for(let l=net.layers.length-1;l>=0;l--){
+      const L=net.layers[l],prev=acts[l];
+      delta.forEach((d,j)=>{lastGradNorm[l+1][j]+=Math.abs(d)/N;L.gb[j]+=d/N;
+        for(let i=0;i<prev.length;i++)L.gW[i][j]+=prev[i]*d/N;});
+      if(l>0){const nd=new Array(prev.length).fill(0);
+        for(let i=0;i<prev.length;i++){let s=0;
+          for(let j=0;j<delta.length;j++)s+=L.W[i][j]*delta[j];
+          nd[i]=s*act.d(prev[i]);lastGradNorm[l][i]+=Math.abs(nd[i])/N;}
+        delta=nd;}
+    }
+  }
+  net.t++;const b1=0.9,b2=0.999;
+  net.layers.forEach(L=>{
+    const upd=(w,g,m,v)=>{const mm=b1*m+(1-b1)*g,vv=b2*v+(1-b2)*g*g;
+      return[w-lr*(mm/(1-b1**net.t))/(Math.sqrt(vv/(1-b2**net.t))+1e-8),mm,vv];};
+    L.W.forEach((row,i)=>row.forEach((w,j)=>{const r=upd(w,L.gW[i][j],L.mW[i][j],L.vW[i][j]);
+      row[j]=r[0];L.mW[i][j]=r[1];L.vW[i][j]=r[2];}));
+    L.b.forEach((w,j)=>{const r=upd(w,L.gb[j],L.mb[j],L.vb[j]);L.b[j]=r[0];L.mb[j]=r[1];L.vb[j]=r[2];});
+  });
+  epoch++;const L=loss/N;lossHist.push(L);
+  return{loss:L,acc:correct/N};
+}
+
+/* ---- rendering ---- */
+function ctx(id){const c=$(id);return c&&c.getContext?c.getContext("2d"):null;}
+function bounds(){let mn=1e9,mx=-1e9;data.X.forEach(p=>p.forEach(v=>{mn=Math.min(mn,v);mx=Math.max(mx,v);}));
+  const pad=(mx-mn)*0.12;return[mn-pad,mx+pad];}
+function drawBoundary(){
+  const c=ctx("boundary");if(!c)return;const W=640,H=480,[lo,hi]=bounds(),G=56;
+  const cw=W/G,ch=H/G;
+  for(let gx=0;gx<G;gx++)for(let gy=0;gy<G;gy++){
+    const x=lo+(gx+0.5)/G*(hi-lo),y=hi-(gy+0.5)/G*(hi-lo);
+    const{logits}=forward([x,y]);const mx=Math.max(...logits);
+    const ex=logits.map(v=>Math.exp(v-mx)),s=ex.reduce((a,b)=>a+b,0);
+    const p=ex.map(v=>v/s),k=p.indexOf(Math.max(...p));
+    c.globalAlpha=0.13+0.5*p[k];c.fillStyle=COLORS[k];
+    c.fillRect(gx*cw,gy*ch,cw+1,ch+1);}
+  c.globalAlpha=1;
+  data.X.forEach((p,i)=>{const px=(p[0]-lo)/(hi-lo)*W,py=H-(p[1]-lo)/(hi-lo)*H;
+    c.beginPath();c.arc(px,py,3.2,0,7);c.fillStyle=COLORS[data.y[i]];
+    c.fill();c.strokeStyle="rgba(0,0,0,.55)";c.stroke();});
+}
+function drawLoss(){
+  const c=ctx("lossChart");if(!c)return;const W=480,H=220;
+  c.clearRect(0,0,W,H);if(lossHist.length<2)return;
+  const mx=Math.max(...lossHist)*1.05;
+  c.strokeStyle="#22d3ee";c.lineWidth=2;c.beginPath();
+  lossHist.forEach((v,i)=>{const x=i/(lossHist.length-1)*(W-16)+8,y=H-12-(v/mx)*(H-28);
+    i?c.lineTo(x,y):c.moveTo(x,y);});
+  c.stroke();c.fillStyle="#93a5c0";c.font="12px system-ui";
+  c.fillText("loss "+lossHist[lossHist.length-1].toFixed(4),10,16);
+}
+function drawNet(){
+  const c=ctx("net");if(!c)return;const W=480,H=220;c.clearRect(0,0,W,H);
+  const cols=net.sizes.length,maxN=Math.max(...net.sizes);
+  const pos=net.sizes.map((s,l)=>{const x=50+l*(W-100)/(cols-1);
+    return Array.from({length:s},(_,i)=>[x,s===1?H/2:24+i*(H-48)/Math.max(1,s-1)]);});
+  const show=s=>Math.min(s,14);
+  net.layers.forEach((L,l)=>{
+    for(let i=0;i<show(net.sizes[l]);i++)for(let j=0;j<show(net.sizes[l+1]);j++){
+      const w=L.W[i][j];c.strokeStyle=w>=0?"rgba(34,211,238,.5)":"rgba(251,113,133,.5)";
+      c.lineWidth=Math.min(3,Math.abs(w)*1.6);c.beginPath();
+      c.moveTo(...pos[l][i]);c.lineTo(...pos[l+1][j]);c.stroke();}});
+  pos.forEach((col,l)=>col.slice(0,14).forEach((p,i)=>{
+    const g=(lastGradNorm[l]&&lastGradNorm[l][i])||0;
+    c.beginPath();c.arc(p[0],p[1],5+Math.min(7,g*60),0,7);
+    c.fillStyle=l===0?"#93a5c0":l===cols-1?COLORS[i%COLORS.length]:"#a78bfa";c.fill();}));
+  c.fillStyle="#93a5c0";c.font="11px system-ui";
+  c.fillText(net.sizes.join(" → ")+(maxN>14?"  (first 14 neurons/layer shown)":""),10,H-6);
+}
+function render(metrics){
+  if(metrics){$("loss").textContent=metrics.loss.toFixed(4);
+    $("acc").textContent=(metrics.acc*100).toFixed(1)+"%";}
+  $("epoch").textContent=epoch;drawBoundary();drawLoss();drawNet();
+}
+function reset(){
+  running=false;$("trainBtn").textContent="▶ Train";epoch=0;lossHist=[];lastGradNorm=[];
+  data=makeData($("dataset").value,+$("noise").value/100);
+  buildNet();
+  $("legend").innerHTML=Array.from({length:data.classes},(_,k)=>
+    `<span><span class="dot" style="background:${COLORS[k]}"></span>class ${k}</span>`).join("");
+  render(trainEpoch(0));epoch=0;lossHist=[];render(null);
+  $("loss").textContent="—";$("acc").textContent="—";
+}
+function loop(){
+  if(!running)return;
+  let m;const lr=+$("lr").value/1000;
+  for(let i=0;i<+$("speed").value;i++)m=trainEpoch(lr);
+  render(m);requestAnimationFrame(loop);
+}
+$("trainBtn").onclick=()=>{running=!running;
+  $("trainBtn").textContent=running?"⏸ Pause":"▶ Train";if(running)loop();};
+$("stepBtn").onclick=()=>{let m;for(let i=0;i<25;i++)m=trainEpoch(+$("lr").value/1000);render(m);};
+$("resetBtn").onclick=reset;
+["dataset","activation","h1","h2","noise"].forEach(id=>$(id).onchange=reset);
+[["h1","h1v"],["h2","h2v"],["noise","noisev"],["speed","speedv"]].forEach(([a,b])=>
+  $(a).oninput=()=>$(b).textContent=a==="noise"?(+$("noise").value/100).toFixed(2):$(a).value);
+$("lr").oninput=()=>$("lrv").textContent=(+$("lr").value/1000).toFixed(3);
+reset();
+/* exposed for headless verification */
+window.__tf={train:(n,lr=0.03)=>{let m;for(let i=0;i<n;i++)m=trainEpoch(lr);render(m);return m;},
+  reset,state:()=>({epoch,loss:lossHist[lossHist.length-1],classes:data.classes,
+  sizes:net.sizes.slice(),points:data.X.length})};
+</script>
+</body>
+</html>
