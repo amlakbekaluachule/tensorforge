@@ -18,9 +18,13 @@ No PyTorch. No TensorFlow. No JAX. Just the chain rule, a DAG, and NumPy.
 ## 🎮 Live demo
 
 **[amlakbekaluachule.github.io/tensorforge](https://amlakbekaluachule.github.io/tensorforge/)** — train a neural
-network in your browser (JavaScript port of the same MLP backprop): spiral / moons / XOR / circles datasets,
+network in your browser: spiral / moons / XOR / circles datasets,
 architecture + learning-rate controls, live decision boundary, loss curve, and a gradient-flow visualization
 where edge thickness is |weight| and node glow is gradient magnitude.
+
+> Note: the browser demo is a separate JavaScript port of the MLP backprop idea — it is **not** the Python
+> TensorForge engine running in the browser, and it is not identical code. The MNIST result below comes from
+> the Python library in this repo.
 
 ## ⚡ Quick start
 
@@ -76,6 +80,8 @@ tensorforge/
 ├── gradcheck.py  # numerical vs analytic gradient verification
 └── data.py       # deterministic XOR / spiral / moons / sine datasets
 examples/train.py # end-to-end training demos with printed metrics
+examples/mnist_experiment.py # MNIST MLP + scikit-learn baseline (see below)
+examples/mnist_results.json  # recorded output of the MNIST run below
 docs/             # live browser demo (GitHub Pages, zero build step)
 tests/            # pytest: gradchecks, broadcasting, convergence, stability
 ```
@@ -90,8 +96,39 @@ tests/            # pytest: gradchecks, broadcasting, convergence, stability
 | XOR | 2 → 16 → 2, tanh, Adam | **100%** accuracy, loss 0.6905 → 0.0002 (500 epochs) |
 | 3-class spiral (600 pts) | 2 → 64 → 64 → 3, ReLU, Adam | **100%** accuracy, loss 1.1560 → 0.0002 (600 epochs) |
 | Sine regression $ \sin x + 0.3\sin 3x $ | 1 → 64 → 64 → 1, tanh, Adam | MSE 0.950 → **0.00088** (1500 epochs) |
+| MNIST (60,000 train / 10,000 test) | 784 → 128 → 10, ReLU, Adam | **97.76% held-out test accuracy** (9,776/10,000), 10 epochs |
 
-Reproduce with `python examples/train.py` (~10 s).
+Reproduce the first three with `python examples/train.py` (~10 s).
+
+### MNIST in detail
+
+A single fixed-seed run (seed 0), no augmentation and no hyperparameter search on the test set:
+pixels flattened to 784 values and scaled to [0, 1] by /255, cross-entropy loss, Adam
+(lr 0.001, betas 0.9/0.999, eps 1e-8, no weight decay), mini-batches of 128, 10 epochs.
+The 10,000-image test set was evaluated once, after training. The model has 101,770 parameters.
+
+| Model | Architecture | Train accuracy | Held-out test accuracy |
+|---|---|---|---|
+| **TensorForge** (this repo) | 784 → 128 → 10, ReLU, Adam | 99.29% | **97.76%** (9,776/10,000), test loss 0.0751 |
+| scikit-learn `MLPClassifier` baseline | 784 → 128 → 10, ReLU, Adam | 99.35% | 97.71% (9,771/10,000) |
+
+The baseline uses the same hidden size, batch size, epochs, seed, and Adam hyperparameters
+(`alpha=0`, i.e. no L2). PyTorch was not importable in the environment used for this run, so
+scikit-learn (1.5.2) is the reference implementation; weight initialization and shuffle order
+differ between the two, and the 0.05-point gap is 5 test images in a single-seed run — read it
+as "same ballpark as a mature library", not as TensorForge beating scikit-learn. Training took
+63.6 s (TensorForge) vs 42.6 s (scikit-learn) on that machine (Python 3.12.3, NumPy 1.26.4);
+runtimes will vary by hardware.
+
+```bash
+pip install scikit-learn          # baseline only; omit and pass --skip-baseline for TensorForge alone
+python examples/mnist_experiment.py
+```
+
+The first run downloads the original MNIST IDX files from the torchvision S3 mirror into
+`examples/data/mnist/` (git-ignored, magic numbers/shapes verified, SHA-256 recorded) and
+writes the full record — per-epoch loss, both models, environment versions — to
+`examples/mnist_results.json`.
 
 ## ✅ Verification
 

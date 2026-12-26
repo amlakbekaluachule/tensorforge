@@ -7,3 +7,6 @@ dist/
 build/
 *.egg-info/
 .DS_Store
+
+# Downloaded experiment data (MNIST IDX cache)
+examples/data/
