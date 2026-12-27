@@ -5,7 +5,7 @@
 [![Live Demo](https://img.shields.io/badge/🚀_Live_Demo-Train_in_your_browser-22d3ee?style=for-the-badge)](https://amlakbekaluachule.github.io/tensorforge/)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![NumPy only](https://img.shields.io/badge/Dependencies-NumPy_only-013243?style=for-the-badge&logo=numpy&logoColor=white)](https://numpy.org/)
-[![Tests](https://img.shields.io/badge/Tests-18_passing-34d399?style=for-the-badge)](#-verification)
+[![Tests](https://img.shields.io/badge/Tests-72_passing-34d399?style=for-the-badge)](#-verification)
 [![Star](https://img.shields.io/github/stars/amlakbekaluachule/tensorforge?style=for-the-badge&color=fbbf24)](https://github.com/amlakbekaluachule/tensorforge/stargazers)
 
 **Every gradient in this repo is derived, implemented, and numerically verified by hand.**
@@ -33,7 +33,9 @@ git clone https://github.com/amlakbekaluachule/tensorforge.git
 cd tensorforge
 pip install -r requirements.txt
 python examples/train.py        # XOR + 3-class spiral + sine regression
-python -m pytest -q             # 18 tests, incl. numerical gradient checks
+python examples/train_transformer.py   # tiny char-level Transformer LM on Shakespeare
+python examples/second_order.py        # Newton vs gradient descent (Hessians/HVPs)
+python -m pytest -q             # 72 tests, incl. numerical gradient checks
 ```
 
 ```python
@@ -73,21 +75,38 @@ reuse accumulate gradients correctly. Three details make it actually work:
 
 ```
 tensorforge/
-├── tensor.py     # Tensor + reverse-mode engine (topological backward, no_grad)
-├── nn.py         # Module / Linear / Activation / MLP, He & Xavier init
-├── optim.py      # SGD + momentum, Adam with bias correction
-├── losses.py     # MSE, stable log-softmax, cross-entropy
+├── tensor.py     # Tensor + reverse-mode engine (topological backward, no_grad,
+│                 #   per-op VJP rules so gradients are themselves differentiable)
+├── autograd.py   # functional grad / jacobian / hessian / hvp (Pearlmutter trick),
+│                 #   gradient-norm clipping
+├── nn.py         # Module / Linear / MLP / Sequential, LayerNorm, BatchNorm1d,
+│                 #   Dropout, Embedding, MultiHeadAttention, TransformerBlock,
+│                 #   TransformerLM; He & Xavier init
+├── optim.py      # SGD (momentum + Nesterov), Adam, AdamW (decoupled decay);
+│                 #   cosine / warmup+cosine / warmup+linear / step / exponential
+│                 #   schedules and ReduceLROnPlateau
+├── losses.py     # MSE, Huber, stable BCE-with-logits, stable log-softmax,
+│                 #   cross-entropy with label smoothing (flat + sequence forms)
 ├── gradcheck.py  # numerical vs analytic gradient verification
 └── data.py       # deterministic XOR / spiral / moons / sine datasets
 examples/train.py # end-to-end training demos with printed metrics
+examples/train_transformer.py # char-level Transformer LM on bundled Shakespeare
+examples/data/shakespeare_excerpt.txt # public-domain corpus for the LM (~7.5 KB)
+examples/transformer_results.json     # recorded output of the LM run below
+examples/second_order.py  # Newton vs GD on Rosenbrock, with exact Hessians/HVPs
+examples/benchmark.py     # TensorForge vs raw NumPy and vs scikit-learn timings
 examples/mnist_experiment.py # MNIST MLP + scikit-learn baseline (see below)
 examples/mnist_results.json  # recorded output of the MNIST run below
 docs/             # live browser demo (GitHub Pages, zero build step)
-tests/            # pytest: gradchecks, broadcasting, convergence, stability
+tests/            # pytest: gradchecks (incl. every new op/layer), second-order
+                  # identities, broadcasting, convergence, stability, LM training
 ```
 
-**Ops:** `+ − × ÷`, scalar `**`, 2-D `@` matmul, transpose, reshape, slicing (incl. repeated indices),
-`sum`/`mean` reductions, `exp`/`log`/`sqrt`, `relu`/`tanh`/`sigmoid` — all broadcasting-aware.
+**Ops:** `+ − × ÷`, scalar `**`, `@` matmul (2-D and batched/broadcast batch axes), transpose /
+swapaxes, reshape, `expand` (broadcast), slicing + scatter-add (incl. repeated indices),
+`sum`/`mean`/`var`/`std` reductions, `exp`/`log`/`sqrt`, `maximum`, `clip`,
+`relu`/`tanh`/`sigmoid`/`gelu`/`silu` — all broadcasting-aware, all with VJP rules,
+so **every gradient can itself be differentiated**.
 
 ## 📊 Results (actual runs, fixed seeds)
 
@@ -130,23 +149,67 @@ The first run downloads the original MNIST IDX files from the torchvision S3 mir
 writes the full record — per-epoch loss, both models, environment versions — to
 `examples/mnist_results.json`.
 
+### A tiny Transformer language model (new in 2.0)
+
+The same engine now trains a GPT-style character LM end to end — embeddings, causal multi-head
+attention, pre-norm Transformer blocks, GELU MLPs — on a bundled public-domain Shakespeare
+excerpt (`examples/data/shakespeare_excerpt.txt`, 7,503 chars, vocab 57). One fixed-seed run
+(seed 0): 111,545 parameters (d_model 64, 4 heads, 2 layers), context 64, batch 32, AdamW
+(lr 3e-3, warmup + cosine schedule, label smoothing 0.05, grad-norm clip 1.0), 400 steps:
+
+| Step | Train loss | Val loss | Val perplexity |
+|---|---|---|---|
+| 1 | 4.510 | 3.629 | 37.68 |
+| 100 | 2.474 | 2.415 | 11.19 |
+| 200 | 2.265 | 2.351 | **10.50** |
+| 300 | 1.947 | 2.421 | 11.25 |
+| 400 | 1.779 | 2.483 | 11.98 |
+
+Uniform-guessing perplexity is the vocab size, **57** — so the model ends ~5× better than
+chance, with best validation perplexity **10.50** at step 200 and mild overfitting after that
+(train loss keeps falling, validation loss creeps up; the corpus is only 7.5 KB). The sample it
+generates is spelling-ish gibberish with Shakespeare-flavoured fragments, which is the honest
+expected outcome at this scale. Full record: `examples/transformer_results.json`; reproduce with
+`python examples/train_transformer.py` (~10 min on a shared CPU; the script collects the
+computation graph explicitly each step — see the comment in the training loop for why).
+
+### Second-order optimization (new in 2.0)
+
+Gradients are Tensors, so Newton is a few lines. `examples/second_order.py` races methods on
+Rosenbrock from (−1.2, 1.0): plain GD (lr 0.001) is still at f ≈ 0.078 after 2,000 steps,
+GD + momentum 0.9 reaches f ≈ 6e-9 in 2,000 steps, and damped Newton lands on (1, 1) with
+f = 0 in 25 steps. Its Hessian-vector products match finite differences of the gradient to
+~1e-7, and the test suite checks the Hessian of a quadratic against the closed form `A + Aᵀ`
+exactly.
+
 ## ✅ Verification
 
-- **18/18 pytest tests pass** — numerical gradient checks for every op family, broadcasting gradient
-  shapes, shared-subexpression accumulation, `no_grad`, extreme-logit stability, optimizer step
-  correctness, and MLP convergence on XOR / spiral / sine.
+- **72/72 pytest tests pass** — numerical gradient checks for every op family (including GELU, SiLU,
+  batched matmul, LayerNorm, BatchNorm, Embedding, attention and a full Transformer block),
+  broadcasting gradient shapes, shared-subexpression accumulation, `no_grad`, extreme-logit
+  stability, optimizer step correctness (AdamW's decoupled decay and Nesterov checked to the
+  digit), exact learning-rate schedule values, second-order identities (Hessian of a quadratic
+  is `A + Aᵀ` exactly; HVPs match finite differences of the gradient), and convergence tests:
+  MLP on XOR / spiral / sine, a Transformer overfitting a tiny batch, and a char-LM learning
+  the Shakespeare excerpt.
 - Browser demo verified headlessly: spiral 100%, XOR 98.1%, moons 100% accuracy after 300 epochs.
 
 ## 🚧 Limits (honest ones)
 
-- Matmul is 2-D only (loop for batches); no convolution/recurrence/attention layers yet.
+- No convolution layers; matmul handles dense/batched shapes only.
 - Eager graph construction in pure Python: great for learning and small models, not a GPU framework.
+  The benchmark script (`examples/benchmark.py`) measures the cost: roughly 10–20× a raw NumPy
+  forward pass for a matmul + tanh forward/backward pair on this machine.
 - Float64 everywhere — chosen so gradient checks are meaningful, at some speed cost.
+- The Transformer is a teaching-scale model (the bundled run is ~112K parameters on 7.5 KB of
+  text); it learns character statistics, not Shakespeare.
 
 ## 🗺️ Roadmap
 
-- [ ] Batched (3-D) matmul + attention block
-- [ ] Second-order gradients (grad-of-grad)
+- [x] Batched matmul + multi-head attention + Transformer block
+- [x] Second-order gradients (grad-of-grad, Hessians, HVPs)
+- [x] AdamW, Nesterov SGD, LR schedules (cosine, warmup, plateau)
+- [ ] Convolution layers
 - [ ] ONNX-style graph export for the browser demo
 
 ---
