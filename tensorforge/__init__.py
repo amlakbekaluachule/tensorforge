@@ -1,14 +1,57 @@
 """TensorForge — reverse-mode autodiff + neural nets from scratch (NumPy only)."""
 
 from .tensor import Tensor, no_grad
-from .nn import Activation, Linear, MLP, Module
-from .optim import Adam, SGD
-from .losses import cross_entropy_loss, log_softmax, mse_loss, softmax
+from .nn import (
+    Activation,
+    BatchNorm1d,
+    Dropout,
+    Embedding,
+    LayerNorm,
+    Linear,
+    MLP,
+    Module,
+    MultiHeadAttention,
+    Sequential,
+    TransformerBlock,
+    TransformerLM,
+    scaled_dot_product_attention,
+)
+from .optim import (
+    Adam,
+    AdamW,
+    CosineAnnealingLR,
+    ExponentialLR,
+    LinearWarmupDecayLR,
+    ReduceLROnPlateau,
+    SGD,
+    StepLR,
+    WarmupCosineLR,
+)
+from .losses import (
+    binary_cross_entropy_with_logits,
+    cross_entropy_loss,
+    cross_entropy_with_logits_2d,
+    huber_loss,
+    log_softmax,
+    mse_loss,
+    softmax,
+)
+from .autograd import clip_grad_norm_, grad, grad_norm, hessian, hvp, jacobian
 from .gradcheck import gradcheck
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 __all__ = [
-    "Tensor", "no_grad", "Module", "Linear", "Activation", "MLP",
-    "SGD", "Adam", "mse_loss", "cross_entropy_loss", "log_softmax",
-    "softmax", "gradcheck", "__version__",
+    "Tensor", "no_grad",
+    "Module", "Linear", "Activation", "MLP", "Sequential",
+    "LayerNorm", "BatchNorm1d", "Dropout", "Embedding",
+    "MultiHeadAttention", "TransformerBlock", "TransformerLM",
+    "scaled_dot_product_attention",
+    "SGD", "Adam", "AdamW",
+    "StepLR", "ExponentialLR", "CosineAnnealingLR", "WarmupCosineLR",
+    "LinearWarmupDecayLR", "ReduceLROnPlateau",
+    "mse_loss", "cross_entropy_loss", "cross_entropy_with_logits_2d",
+    "binary_cross_entropy_with_logits", "huber_loss",
+    "log_softmax", "softmax",
+    "grad", "hessian", "hvp", "jacobian", "grad_norm", "clip_grad_norm_",
+    "gradcheck", "__version__",
 ]
