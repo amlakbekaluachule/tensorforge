@@ -442,7 +442,13 @@ class Tensor:
         return out
 
     def mean(self, axis=None, keepdims=False):
-        n = self.size if axis is None else self.shape[axis]
+        if axis is None:
+            n = self.size
+        else:
+            axes = (axis,) if isinstance(axis, (int, np.integer)) else tuple(axis)
+            n = 1
+            for a in axes:
+                n *= self.shape[a]
         return self.sum(axis=axis, keepdims=keepdims) * (1.0 / n)
 
     # -- unary elementwise ------------------------------------------------

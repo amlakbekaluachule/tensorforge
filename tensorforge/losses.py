@@ -92,7 +92,11 @@ def huber_loss(pred: Tensor, target, delta: float = 1.0) -> Tensor:
     """Huber loss: quadratic near zero, linear in the tails (robust to outliers)."""
     target = target if isinstance(target, Tensor) else Tensor(target)
     diff = pred - target
-    abs_diff = (diff * diff).sqrt()
+    # |x| as max(x, -x), not sqrt(x^2): the sqrt form has an infinite
+    # derivative at 0, which turns the (zero) upstream gradient there
+    # into NaN.  maximum splits the tie evenly, giving the correct
+    # subgradient 0 at the kink -- the same trick BCE uses above.
+    abs_diff = diff.maximum(diff * -1.0)
     quadratic = (diff * diff) * 0.5
     linear = (abs_diff - 0.5 * delta) * delta
     # Branch selection is a constant mask (the loss is C^1, so the mask
