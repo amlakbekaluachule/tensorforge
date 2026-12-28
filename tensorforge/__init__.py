@@ -38,6 +38,9 @@ from .losses import (
 )
 from .autograd import clip_grad_norm_, grad, grad_norm, hessian, hvp, jacobian
 from .gradcheck import gradcheck
+from .quantization import QuantizedLinear, int8_matmul, quantize_weights_per_channel, replace_linears
+from .checkpoint import CheckpointedBlock, checkpoint
+from .mixed_precision import GradScaler, MasterWeights, fp16_round
 
 __version__ = "2.0.0"
 __all__ = [
@@ -54,4 +57,7 @@ __all__ = [
     "log_softmax", "softmax",
     "grad", "hessian", "hvp", "jacobian", "grad_norm", "clip_grad_norm_",
     "gradcheck", "__version__",
+    "QuantizedLinear", "int8_matmul", "quantize_weights_per_channel", "replace_linears",
+    "CheckpointedBlock", "checkpoint",
+    "GradScaler", "MasterWeights", "fp16_round",
 ]
