@@ -327,6 +327,13 @@ class MultiHeadAttention(Module):
         self.k_proj = Linear(d_model, d_model, rng=rng)
         self.v_proj = Linear(d_model, d_model, rng=rng)
         self.out_proj = Linear(d_model, d_model, rng=rng)
+        # Seed the attention dropout from the shared generator when no
+        # explicit seed was given: Dropout(seed=None) would draw from
+        # OS entropy, making two identically seeded blocks diverge in
+        # train mode.  The draw happens after the projections, so the
+        # weight initialisation sequence is unchanged.
+        if seed is None:
+            seed = int(rng.integers(0, 2**31 - 1))
         self.attn_dropout = Dropout(dropout, seed=seed)
         self.last_weights = None  # (B, H, T, T) NumPy copy, for inspection/tests
 
