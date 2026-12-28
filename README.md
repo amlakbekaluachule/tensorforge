@@ -5,7 +5,7 @@
 [![Live Demo](https://img.shields.io/badge/🚀_Live_Demo-Train_in_your_browser-22d3ee?style=for-the-badge)](https://amlakbekaluachule.github.io/tensorforge/)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![NumPy only](https://img.shields.io/badge/Dependencies-NumPy_only-013243?style=for-the-badge&logo=numpy&logoColor=white)](https://numpy.org/)
-[![Tests](https://img.shields.io/badge/Tests-72_passing-34d399?style=for-the-badge)](#-verification)
+[![Tests](https://img.shields.io/badge/Tests-99_passing-34d399?style=for-the-badge)](#-verification)
 [![Star](https://img.shields.io/github/stars/amlakbekaluachule/tensorforge?style=for-the-badge&color=fbbf24)](https://github.com/amlakbekaluachule/tensorforge/stargazers)
 
 **Every gradient in this repo is derived, implemented, and numerically verified by hand.**
@@ -35,7 +35,7 @@ pip install -r requirements.txt
 python examples/train.py        # XOR + 3-class spiral + sine regression
 python examples/train_transformer.py   # tiny char-level Transformer LM on Shakespeare
 python examples/second_order.py        # Newton vs gradient descent (Hessians/HVPs)
-python -m pytest -q             # 72 tests, incl. numerical gradient checks
+python -m pytest -q             # 99 tests, incl. numerical gradient checks
 ```
 
 ```python
@@ -88,6 +88,11 @@ tensorforge/
 ├── losses.py     # MSE, Huber, stable BCE-with-logits, stable log-softmax,
 │                 #   cross-entropy with label smoothing (flat + sequence forms)
 ├── gradcheck.py  # numerical vs analytic gradient verification
+├── quantization.py # INT8 post-training quantization: per-channel weight
+│                 #   scales, dynamic per-row activation scales, int32 accumulation
+├── checkpoint.py # gradient checkpointing: recompute activations in backward,
+│                 #   identical gradients, dropout-RNG state replay
+├── mixed_precision.py # dynamic loss scaling + fp16 master weights (simulated)
 └── data.py       # deterministic XOR / spiral / moons / sine datasets
 examples/train.py # end-to-end training demos with printed metrics
 examples/train_transformer.py # char-level Transformer LM on bundled Shakespeare
@@ -173,6 +178,33 @@ expected outcome at this scale. Full record: `examples/transformer_results.json`
 `python examples/train_transformer.py` (~10 min on a shared CPU; the script collects the
 computation graph explicitly each step — see the comment in the training loop for why).
 
+### INT8 quantization, gradient checkpointing, mixed precision
+
+Three production training/inference techniques, each implemented against this engine and
+pinned by tests with measured numbers:
+
+- **INT8 post-training quantization** (`quantization.py`) — per-output-channel symmetric
+  weight scales (`max|W| / 127`), dynamic per-row activation quantization, int32-accumulated
+  integer matmul, float bias; `replace_linears()` converts a whole module tree in place.
+  Measured cost on a fixed MNIST smoke protocol (8,000 train / 3 epochs / 2,000 held-out
+  test images, same seed): **float 89.25% → INT8 89.10%**, a 0.15-point cost, with weights
+  stored at 1 byte per value plus one scale per output channel. (The full 10-epoch protocol
+  above reaches 97.76% in float; the smoke protocol exists so the quantization test runs in
+  seconds.)
+- **Gradient checkpointing** (`checkpoint.py`) — the segment forward runs with the graph
+  off and is recomputed inside backward. Gradients are *identical* to the non-checkpointed
+  path (tests pin them to 1e-10, including parameter gradients and a train-mode dropout
+  block, whose RNG state is snapshotted and replayed so the recompute redraws the same
+  mask). Memory proxy, measured: a Transformer block (d_model 16, 4 heads, input
+  (2, 5, 16)) retains **101 graph nodes** after a plain forward and **2** checkpointed.
+- **Mixed precision, simulated** (`mixed_precision.py`) — the engine is float64, so the
+  fp16 numerics are simulated exactly: a dynamic `GradScaler` (overflow judged on the
+  scaled gradients against the fp16 finite maximum 65504; step skipped and scale halved
+  on overflow, doubled after a clean interval) and `MasterWeights` (float64 masters
+  behind fp16-rounded model weights). The stall they prevent is demonstrated, not just
+  asserted: 200 updates of 1e-5 at w = 1.0 leave a pure-fp16 weight at exactly 1.0, while
+  the master-weight copy reaches 0.998.
+
 ### Second-order optimization (new in 2.0)
 
 Gradients are Tensors, so Newton is a few lines. `examples/second_order.py` races methods on
@@ -184,9 +216,16 @@ exactly.
 
 ## ✅ Verification
 
-- **72/72 pytest tests pass** — numerical gradient checks for every op family (including GELU, SiLU,
-  batched matmul, LayerNorm, BatchNorm, Embedding, attention and a full Transformer block),
-  broadcasting gradient shapes, shared-subexpression accumulation, `no_grad`, extreme-logit
+- **99/99 pytest tests pass** — numerical gradient checks for every op family (including GELU, SiLU,
+  batched matmul, LayerNorm, BatchNorm, Embedding, attention and a full Transformer block).
+  Extending the checks to *every* op and loss in this pass found and fixed two real bugs:
+  `mean` over a tuple of axes crashed, and the Huber loss returned NaN gradients at an
+  exactly-zero residual (now the correct subgradient, 0). A reproducibility fix in the same
+  pass: attention dropout is now seeded from the block generator — it previously drew from
+  OS entropy whenever a caller passed a generator instead of a seed, so identically seeded
+  blocks diverged in train mode. Also covered: INT8 quantization round-trip bounds and its
+  measured MNIST cost, checkpointing gradient-identity, the mixed-precision scaler /
+  master-weight behaviour, broadcasting gradient shapes, shared-subexpression accumulation, `no_grad`, extreme-logit
   stability, optimizer step correctness (AdamW's decoupled decay and Nesterov checked to the
   digit), exact learning-rate schedule values, second-order identities (Hessian of a quadratic
   is `A + Aᵀ` exactly; HVPs match finite differences of the gradient), and convergence tests:
@@ -209,6 +248,7 @@ exactly.
 - [x] Batched matmul + multi-head attention + Transformer block
 - [x] Second-order gradients (grad-of-grad, Hessians, HVPs)
 - [x] AdamW, Nesterov SGD, LR schedules (cosine, warmup, plateau)
+- [x] INT8 post-training quantization, gradient checkpointing, mixed-precision utilities
 - [ ] Convolution layers
 - [ ] ONNX-style graph export for the browser demo
 
