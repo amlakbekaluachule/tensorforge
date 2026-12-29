@@ -96,6 +96,9 @@ tensorforge/
 ├── dataloader.py # Dataset / TensorDataset / Subset / TransformedDataset,
 │                 #   DataLoader (seeded per-epoch shuffling, drop_last),
 │                 #   Normalize / OneHot / Compose transforms
+├── init.py       # Xavier/Glorot + Kaiming/He initialisation with gains;
+│                 #   Linear accepts init_scheme=...; statistics and deep-stack
+│                 #   signal propagation are pinned in tests/test_init.py
 ├── serialization.py # model checkpointing: versioned save/load of params +
 │                 #   optimizer + scheduler state; resume reproduces the
 │                 #   uninterrupted trajectory (pinned at atol=1e-12 in tests)

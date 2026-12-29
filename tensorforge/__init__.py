@@ -49,6 +49,13 @@ from .dataloader import (
     TensorDataset,
     TransformedDataset,
 )
+from .init import (
+    calculate_gain,
+    kaiming_normal_,
+    kaiming_uniform_,
+    xavier_normal_,
+    xavier_uniform_,
+)
 from .serialization import load_checkpoint, save_checkpoint
 from .quantization import QuantizedLinear, int8_matmul, quantize_weights_per_channel, replace_linears
 from .checkpoint import CheckpointedBlock, checkpoint
@@ -72,6 +79,8 @@ __all__ = [
     "Dataset", "TensorDataset", "Subset", "TransformedDataset", "DataLoader",
     "Compose", "Normalize", "OneHot",
     "save_checkpoint", "load_checkpoint",
+    "calculate_gain", "xavier_normal_", "xavier_uniform_",
+    "kaiming_normal_", "kaiming_uniform_",
     "QuantizedLinear", "int8_matmul", "quantize_weights_per_channel", "replace_linears",
     "CheckpointedBlock", "checkpoint",
     "GradScaler", "MasterWeights", "fp16_round",
