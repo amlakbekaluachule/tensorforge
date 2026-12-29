@@ -93,6 +93,9 @@ tensorforge/
 ├── checkpoint.py # gradient checkpointing: recompute activations in backward,
 │                 #   identical gradients, dropout-RNG state replay
 ├── mixed_precision.py # dynamic loss scaling + fp16 master weights (simulated)
+├── dataloader.py # Dataset / TensorDataset / Subset / TransformedDataset,
+│                 #   DataLoader (seeded per-epoch shuffling, drop_last),
+│                 #   Normalize / OneHot / Compose transforms
 └── data.py       # deterministic XOR / spiral / moons / sine datasets
 examples/train.py # end-to-end training demos with printed metrics
 examples/train_transformer.py # char-level Transformer LM on bundled Shakespeare
@@ -100,7 +103,8 @@ examples/data/shakespeare_excerpt.txt # public-domain corpus for the LM (~7.5 KB
 examples/transformer_results.json     # recorded output of the LM run below
 examples/second_order.py  # Newton vs GD on Rosenbrock, with exact Hessians/HVPs
 examples/benchmark.py     # TensorForge vs raw NumPy and vs scikit-learn timings
-examples/mnist_experiment.py # MNIST MLP + scikit-learn baseline (see below)
+examples/mnist_experiment.py # MNIST MLP + scikit-learn baseline (see below);
+                  #   both it and train_transformer.py now batch through the DataLoader
 examples/mnist_results.json  # recorded output of the MNIST run below
 docs/             # live browser demo (GitHub Pages, zero build step)
 tests/            # pytest: gradchecks (incl. every new op/layer), second-order

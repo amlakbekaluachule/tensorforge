@@ -15,7 +15,8 @@ Protocol (fixed by default, so the README numbers are reproducible):
     No augmentation, no standardization, no validation split.
   * Model: TensorForge MLP 784 -> 128 -> 10, ReLU hidden layer,
     cross-entropy loss, Adam (lr 0.001, betas 0.9/0.999, eps 1e-8,
-    no weight decay), mini-batches of 128, 10 epochs, seed 0.
+    no weight decay), mini-batches of 128 served by the TensorForge
+    DataLoader (seeded per-epoch shuffling), 10 epochs, seed 0.
   * The test set is evaluated once, after training finishes.
   * Baseline: scikit-learn ``MLPClassifier`` with the same hidden sizes
     (128,), ReLU, Adam with the same learning rate / betas / eps,
@@ -51,6 +52,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tensorforge import MLP, Adam, Tensor, cross_entropy_loss, no_grad  # noqa: E402
+from tensorforge.dataloader import DataLoader, TensorDataset  # noqa: E402
 
 # Torchvision's mirror of the original MNIST IDX files.
 MNIST_BASE_URL = "https://ossci-datasets.s3.amazonaws.com/mnist/"
@@ -145,20 +147,22 @@ def train_tensorforge(X, y, X_test, y_test, hidden, epochs, batch_size, lr, seed
     n_params = int(sum(p.data.size for p in model.parameters()))
     opt = Adam(model.parameters(), lr=lr, betas=(0.9, 0.999), eps=1e-8,
                weight_decay=0.0)
-    rng = np.random.default_rng(seed)
+    # Mini-batching and per-epoch shuffling go through the DataLoader:
+    # one generator seeded with `seed`, advanced epoch by epoch, so the
+    # batch order of the whole run is reproducible from the seed alone.
+    loader = DataLoader(TensorDataset(X, y), batch_size=batch_size,
+                        shuffle=True, seed=seed)
     history = []
     start_time = time.perf_counter()
     for epoch in range(1, epochs + 1):
-        order = rng.permutation(len(X))
         epoch_loss, seen = 0.0, 0
-        for start in range(0, len(X), batch_size):
-            idx = order[start:start + batch_size]
+        for xb, yb in loader:
             opt.zero_grad()
-            loss = cross_entropy_loss(model(Tensor(X[idx])), y[idx])
+            loss = cross_entropy_loss(model(Tensor(xb)), yb)
             loss.backward()
             opt.step()
-            epoch_loss += loss.item() * len(idx)
-            seen += len(idx)
+            epoch_loss += loss.item() * len(xb)
+            seen += len(xb)
         history.append({
             "epoch": epoch,
             "train_batch_loss": epoch_loss / seen,
