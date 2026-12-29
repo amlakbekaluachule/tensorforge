@@ -160,6 +160,15 @@ class Tensor:
         ancestor also gets a ``.grad_tensor``: a Tensor that is part of a
         fresh computation graph and can itself be differentiated. That is
         the mechanism behind Hessian-vector products and full Hessians.
+
+        Calling ``backward()`` again on the same graph is well defined:
+        leaf gradients accumulate one full call's worth per call (the
+        ``create_graph`` path has always behaved this way, and the plain
+        path now matches it). Intermediate adjoints are per-call
+        quantities, so they are reset at the start of each sweep —
+        without that reset the local backward rules would re-read the
+        previous call's accumulated ``.grad`` buffers mid-sweep and
+        silently return wrong gradients.
         """
         if not self.requires_grad:
             raise RuntimeError("backward() called on a tensor that does not require grad")
@@ -188,6 +197,15 @@ class Tensor:
                 topo.append(t)
 
         build(self)
+        # Reset the intermediate (non-leaf) adjoints before the sweep:
+        # each node's _backward closure reads its own .grad as the
+        # upstream adjoint, so a buffer left over from a previous
+        # backward() call would be propagated a second time, corrupting
+        # every gradient below it. Leaves keep their .grad and
+        # accumulate across calls, as documented.
+        for t in topo:
+            if t._parents and t.grad is not None:
+                t.grad = np.zeros_like(t.data)
         seed = np.ones_like(self.data) if grad is None else np.asarray(grad, dtype=np.float64)
         self.grad = self.grad + _unbroadcast(seed, self.shape)
         for t in reversed(topo):
