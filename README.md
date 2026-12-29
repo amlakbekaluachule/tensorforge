@@ -96,6 +96,9 @@ tensorforge/
 ├── dataloader.py # Dataset / TensorDataset / Subset / TransformedDataset,
 │                 #   DataLoader (seeded per-epoch shuffling, drop_last),
 │                 #   Normalize / OneHot / Compose transforms
+├── serialization.py # model checkpointing: versioned save/load of params +
+│                 #   optimizer + scheduler state; resume reproduces the
+│                 #   uninterrupted trajectory (pinned at atol=1e-12 in tests)
 └── data.py       # deterministic XOR / spiral / moons / sine datasets
 examples/train.py # end-to-end training demos with printed metrics
 examples/train_transformer.py # char-level Transformer LM on bundled Shakespeare

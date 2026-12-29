@@ -49,6 +49,7 @@ from .dataloader import (
     TensorDataset,
     TransformedDataset,
 )
+from .serialization import load_checkpoint, save_checkpoint
 from .quantization import QuantizedLinear, int8_matmul, quantize_weights_per_channel, replace_linears
 from .checkpoint import CheckpointedBlock, checkpoint
 from .mixed_precision import GradScaler, MasterWeights, fp16_round
@@ -70,6 +71,7 @@ __all__ = [
     "gradcheck", "__version__",
     "Dataset", "TensorDataset", "Subset", "TransformedDataset", "DataLoader",
     "Compose", "Normalize", "OneHot",
+    "save_checkpoint", "load_checkpoint",
     "QuantizedLinear", "int8_matmul", "quantize_weights_per_channel", "replace_linears",
     "CheckpointedBlock", "checkpoint",
     "GradScaler", "MasterWeights", "fp16_round",
