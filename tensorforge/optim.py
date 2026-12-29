@@ -244,6 +244,63 @@ class LinearWarmupDecayLR(LRScheduler):
         return self.base_lr + (self.eta_min - self.base_lr) * progress
 
 
+class OneCycleLR(LRScheduler):
+    """One-cycle policy (Smith & Topin, 2019): rise, then anneal away.
+
+    The lr starts at ``max_lr / div_factor``, climbs to ``max_lr`` over
+    the first ``pct_start`` fraction of training, then anneals down to
+    ``max_lr / (div_factor * final_div_factor)`` — far below where it
+    started.  The high mid-training lr regularises and escapes poor
+    basins; the long anneal to near-zero is what cashes the gains in.
+    Both phases use cosine interpolation by default
+    (``anneal_strategy="cos"``) or straight lines (``"linear"``).
+
+    ``max_lr`` is the optimizer's construction lr (``optimizer.base_lr``),
+    following the convention of the other schedulers here.  Unlike them,
+    construction already rewrites ``optimizer.lr`` to the (much smaller)
+    initial lr, because a one-cycle run must *begin* at the bottom of
+    the ramp — stepping the optimizer before the first ``step()`` call
+    would otherwise spend a step at full ``max_lr``.
+    """
+
+    def __init__(self, optimizer, total_steps: int, pct_start: float = 0.3,
+                 div_factor: float = 25.0, final_div_factor: float = 1e4,
+                 anneal_strategy: str = "cos"):
+        super().__init__(optimizer)
+        if total_steps <= 0:
+            raise ValueError("total_steps must be positive")
+        if not 0.0 < pct_start < 1.0:
+            raise ValueError("pct_start must be in (0, 1)")
+        if div_factor <= 0 or final_div_factor <= 0:
+            raise ValueError("div factors must be positive")
+        if anneal_strategy not in ("cos", "linear"):
+            raise ValueError("anneal_strategy must be 'cos' or 'linear'")
+        self.total_steps = total_steps
+        self.pct_start = pct_start
+        self.div_factor = div_factor
+        self.final_div_factor = final_div_factor
+        self.anneal_strategy = anneal_strategy
+        self.max_lr = self.base_lr
+        self.initial_lr = self.max_lr / div_factor
+        self.final_lr = self.initial_lr / final_div_factor
+        self._warmup_steps = pct_start * total_steps
+        self.optimizer.lr = self.get_lr()
+
+    def _interp(self, start: float, end: float, progress: float) -> float:
+        if self.anneal_strategy == "cos":
+            return start + 0.5 * (end - start) * (1.0 - math.cos(math.pi * progress))
+        return start + (end - start) * progress
+
+    def get_lr(self) -> float:
+        t = self._step_count
+        if t >= self.total_steps:
+            return self.final_lr
+        if t < self._warmup_steps:
+            return self._interp(self.initial_lr, self.max_lr, t / self._warmup_steps)
+        progress = (t - self._warmup_steps) / (self.total_steps - self._warmup_steps)
+        return self._interp(self.max_lr, self.final_lr, progress)
+
+
 class ReduceLROnPlateau(LRScheduler):
     """Cut the lr by ``factor`` when a metric stops improving.
 
