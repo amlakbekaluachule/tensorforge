@@ -84,7 +84,7 @@ tensorforge/
 │                 #   TransformerLM; He & Xavier init
 ├── optim.py      # SGD (momentum + Nesterov), Adam, AdamW (decoupled decay);
 │                 #   cosine / warmup+cosine / warmup+linear / step / exponential
-│                 #   schedules and ReduceLROnPlateau
+│                 #   schedules, OneCycleLR and ReduceLROnPlateau
 ├── losses.py     # MSE, Huber, stable BCE-with-logits, stable log-softmax,
 │                 #   cross-entropy with label smoothing (flat + sequence forms)
 ├── gradcheck.py  # numerical vs analytic gradient verification
