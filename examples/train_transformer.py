@@ -40,6 +40,7 @@ from tensorforge import (
     cross_entropy_with_logits_2d,
     no_grad,
 )
+from tensorforge.dataloader import DataLoader, Dataset
 
 DATA_PATH = Path(__file__).resolve().parent / "data" / "shakespeare_excerpt.txt"
 
@@ -70,6 +71,32 @@ def sample_batch(data: np.ndarray, batch_size: int, seq_len: int,
     x = np.stack([data[s:s + seq_len] for s in starts])
     y = np.stack([data[s + 1:s + seq_len + 1] for s in starts])
     return x, y
+
+
+class WindowDataset(Dataset):
+    """Every (input, target) window of a token stream, as a Dataset.
+
+    Sample ``i`` is the window starting at token ``i``; the target is
+    the same window shifted by one token.  Training iterates these
+    through a shuffling :class:`DataLoader`, so each epoch sees every
+    window exactly once in a seeded random order — the same windows
+    ``sample_batch`` drew i.i.d., but without replacement within an
+    epoch and reproducible from the loader's seed alone.
+    """
+
+    def __init__(self, data: np.ndarray, seq_len: int):
+        if len(data) <= seq_len + 1:
+            raise ValueError("token stream too short for the window length")
+        self.data = data
+        self.seq_len = seq_len
+
+    def __len__(self) -> int:
+        return len(self.data) - self.seq_len - 1
+
+    def __getitem__(self, index: int):
+        s = int(index)
+        return (self.data[s:s + self.seq_len],
+                self.data[s + 1:s + self.seq_len + 1])
 
 
 def evaluate(model: TransformerLM, data: np.ndarray, batch_size: int,
@@ -122,10 +149,18 @@ def main() -> int:
           f"{args.num_layers} layers, {model.num_parameters:,} parameters")
     print(f"uniform baseline perplexity = {tokenizer.vocab_size:.1f}")
 
+    loader = DataLoader(WindowDataset(train_data, args.seq_len),
+                        batch_size=args.batch_size, shuffle=True, seed=args.seed)
+    batches = iter(loader)
+
     history = []
     started = time.perf_counter()
     for step in range(1, args.steps + 1):
-        x, y = sample_batch(train_data, args.batch_size, args.seq_len, rng)
+        try:
+            x, y = next(batches)
+        except StopIteration:
+            batches = iter(loader)
+            x, y = next(batches)
         opt.zero_grad()
         logits = model(x)
         # Label smoothing is applied to the flattened per-token loss.
