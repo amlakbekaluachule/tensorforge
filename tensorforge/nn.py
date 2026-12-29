@@ -13,6 +13,13 @@ from __future__ import annotations
 
 import numpy as np
 
+from .init import (
+    calculate_gain,
+    kaiming_normal_,
+    kaiming_uniform_,
+    xavier_normal_,
+    xavier_uniform_,
+)
 from .losses import softmax
 from .tensor import Tensor, no_grad
 
@@ -87,14 +94,35 @@ class Linear(Module):
     """
 
     def __init__(self, in_features: int, out_features: int, rng: np.random.Generator | None = None,
-                 activation: str | None = None, bias: bool = True):
+                 activation: str | None = None, bias: bool = True,
+                 init_scheme: str | None = None):
         super().__init__()
         rng = rng or np.random.default_rng()
-        if activation == "relu":
-            scale = np.sqrt(2.0 / in_features)          # He init
+        if init_scheme is None:
+            if activation == "relu":
+                scale = np.sqrt(2.0 / in_features)          # He init
+            else:
+                scale = np.sqrt(1.0 / in_features)          # Xavier-ish
+            self.weight = Tensor(rng.normal(0.0, scale, size=(in_features, out_features)),
+                                 requires_grad=True)
         else:
-            scale = np.sqrt(1.0 / in_features)          # Xavier-ish
-        self.weight = Tensor(rng.normal(0.0, scale, size=(in_features, out_features)), requires_grad=True)
+            # Named schemes from tensorforge.init; the nonlinearity for
+            # the gain is the layer's own activation (linear if unset).
+            weight = Tensor(np.zeros((in_features, out_features)), requires_grad=True)
+            nonlin = activation if activation is not None else "linear"
+            if init_scheme == "xavier_normal":
+                xavier_normal_(weight, gain=calculate_gain(nonlin), rng=rng)
+            elif init_scheme == "xavier_uniform":
+                xavier_uniform_(weight, gain=calculate_gain(nonlin), rng=rng)
+            elif init_scheme == "kaiming_normal":
+                kaiming_normal_(weight, nonlinearity=nonlin, rng=rng)
+            elif init_scheme == "kaiming_uniform":
+                kaiming_uniform_(weight, nonlinearity=nonlin, rng=rng)
+            else:
+                raise ValueError(
+                    f"unknown init_scheme {init_scheme!r}; choose from xavier_normal, "
+                    "xavier_uniform, kaiming_normal, kaiming_uniform")
+            self.weight = weight
         self.bias = Tensor(np.zeros(out_features), requires_grad=True) if bias else None
         self.in_features, self.out_features = in_features, out_features
 
