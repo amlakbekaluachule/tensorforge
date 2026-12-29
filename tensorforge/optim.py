@@ -33,6 +33,17 @@ class Optimizer:
         for p in self.params:
             p.zero_grad()
 
+    # -- state_dict: the full mutable state, for checkpointing ----------
+    def state_dict(self) -> dict:
+        return {"kind": type(self).__name__, "lr": self.lr, "base_lr": self.base_lr}
+
+    def load_state_dict(self, state: dict):
+        if state.get("kind") != type(self).__name__:
+            raise ValueError(
+                f"state was saved by {state.get('kind')!r}, not {type(self).__name__!r}")
+        self.lr = float(state["lr"])
+        self.base_lr = float(state["base_lr"])
+
 
 class SGD(Optimizer):
     """Stochastic gradient descent with heavy-ball momentum.
@@ -74,6 +85,25 @@ class SGD(Optimizer):
                 v -= self.lr * grad
                 p.data = p.data + v
 
+    def state_dict(self) -> dict:
+        state = super().state_dict()
+        state.update({
+            "momentum": self.momentum, "weight_decay": self.weight_decay,
+            "nesterov": self.nesterov,
+            "velocity": [v.copy() for v in self._velocity],
+        })
+        return state
+
+    def load_state_dict(self, state: dict):
+        super().load_state_dict(state)
+        velocity = state["velocity"]
+        if len(velocity) != len(self.params):
+            raise ValueError("velocity state does not match parameter count")
+        for v, p in zip(velocity, self.params):
+            if v.shape != p.data.shape:
+                raise ValueError("velocity shape does not match parameter shape")
+        self._velocity = [np.array(v, dtype=float) for v in velocity]
+
 
 class Adam(Optimizer):
     """Adam (Kingma & Ba, 2015) with bias correction.
@@ -114,6 +144,29 @@ class Adam(Optimizer):
             v_hat = self._v[i] / (1 - b2 ** self._t)
             p.data = p.data - self.lr * m_hat / (np.sqrt(v_hat) + self.eps)
 
+    def state_dict(self) -> dict:
+        state = super().state_dict()
+        state.update({
+            "betas": list(self.betas), "eps": self.eps,
+            "weight_decay": self.weight_decay, "t": self._t,
+            "m": [a.copy() for a in self._m],
+            "v": [a.copy() for a in self._v],
+        })
+        return state
+
+    def load_state_dict(self, state: dict):
+        super().load_state_dict(state)
+        for key in ("m", "v"):
+            arrays = state[key]
+            if len(arrays) != len(self.params):
+                raise ValueError(f"{key} state does not match parameter count")
+            for a, p in zip(arrays, self.params):
+                if a.shape != p.data.shape:
+                    raise ValueError(f"{key} shape does not match parameter shape")
+        self._m = [np.array(a, dtype=float) for a in state["m"]]
+        self._v = [np.array(a, dtype=float) for a in state["v"]]
+        self._t = int(state["t"])
+
 
 class AdamW(Adam):
     """Adam with decoupled weight decay (Loshchilov & Hutter, 2019).
@@ -148,6 +201,21 @@ class LRScheduler:
         self._step_count += 1
         self.optimizer.lr = self.get_lr()
         return self.optimizer.lr
+
+    def state_dict(self) -> dict:
+        return {"kind": type(self).__name__, "base_lr": self.base_lr,
+                "step_count": self._step_count}
+
+    def load_state_dict(self, state: dict):
+        if state.get("kind") != type(self).__name__:
+            raise ValueError(
+                f"state was saved by {state.get('kind')!r}, not {type(self).__name__!r}")
+        # base_lr anchors every schedule formula; restore it too, or a
+        # scheduler built around a differently-configured optimizer
+        # would resume on the wrong curve.
+        self.base_lr = float(state["base_lr"])
+        self._step_count = int(state["step_count"])
+        self.optimizer.lr = self.get_lr()
 
 
 class StepLR(LRScheduler):
@@ -300,6 +368,16 @@ class OneCycleLR(LRScheduler):
         progress = (t - self._warmup_steps) / (self.total_steps - self._warmup_steps)
         return self._interp(self.max_lr, self.final_lr, progress)
 
+    def load_state_dict(self, state: dict):
+        super().load_state_dict(state)
+        # The cycle anchors derive from base_lr; recompute them from the
+        # restored value (super() already re-published the lr, but with
+        # the stale anchors — publish again now they are correct).
+        self.max_lr = self.base_lr
+        self.initial_lr = self.max_lr / self.div_factor
+        self.final_lr = self.initial_lr / self.final_div_factor
+        self.optimizer.lr = self.get_lr()
+
 
 class ReduceLROnPlateau(LRScheduler):
     """Cut the lr by ``factor`` when a metric stops improving.
@@ -347,3 +425,16 @@ class ReduceLROnPlateau(LRScheduler):
                 self._bad_epochs = 0
         self.optimizer.lr = self._current_lr
         return self.optimizer.lr
+
+    def state_dict(self) -> dict:
+        state = super().state_dict()
+        state.update({"best": self.best, "bad_epochs": self._bad_epochs,
+                      "current_lr": self._current_lr})
+        return state
+
+    def load_state_dict(self, state: dict):
+        super().load_state_dict(state)
+        self.best = float(state["best"])
+        self._bad_epochs = int(state["bad_epochs"])
+        self._current_lr = float(state["current_lr"])
+        self.optimizer.lr = self._current_lr
