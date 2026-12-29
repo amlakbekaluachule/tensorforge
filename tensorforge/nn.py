@@ -319,13 +319,24 @@ def scaled_dot_product_attention(q: Tensor, k: Tensor, v: Tensor,
     than ``-inf``, which would produce NaNs in the backward pass at the
     fully-masked... there are none here since the diagonal is always
     visible — but finite keeps every intermediate finite regardless).
+    When ``T_q < T_k`` — the cached-decoding case, where a short block of
+    new queries is scored against a longer history of keys — the query
+    block is *right-aligned*: query ``i`` sits at absolute position
+    ``i + (T_k - T_q)`` and may attend to every key up to there. (An
+    earlier version applied the square mask verbatim, so a single
+    decoding query against five cached keys attended only to key 0.)
     Returns ``(output, attention_weights)``.
     """
     d_k = q.shape[-1]
     scores = (q @ k.swapaxes(-1, -2)) * (1.0 / np.sqrt(d_k))
     if causal:
         t_q, t_k = q.shape[-2], k.shape[-2]
-        mask = np.triu(np.full((t_q, t_k), -1e9), k=1)
+        # Right-align the query block against the key history; the
+        # offset is 0 in the usual self-attention case T_q == T_k and
+        # also when T_q > T_k (left-aligned is the only reading there).
+        offset = max(t_k - t_q, 0)
+        future = np.arange(t_k)[None, :] > (np.arange(t_q)[:, None] + offset)
+        mask = np.where(future, -1e9, 0.0)
         scores = scores + Tensor(mask)
     weights = softmax(scores, axis=-1)
     return weights @ v, weights
